@@ -1,0 +1,85 @@
+x-app-env: &app-env
+  DATABASE_URL: postgresql://observatory:${POSTGRES_PASSWORD:-observatory}@postgres:5432/observatory
+  REDIS_URL: redis://redis:6379
+  OPENAI_MODEL: ${OPENAI_MODEL:-gpt-5.4-mini-2026-03-17}
+  ANTHROPIC_MODEL: ${ANTHROPIC_MODEL:-claude-haiku-5-5}
+  GOOGLE_MODEL: ${GOOGLE_MODEL:-gemini-3.8-flash}
+services:
+  postgres:
+    image: pgvector/pgvector:pg17
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: observatory
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-observatory}
+      POSTGRES_DB: observatory
+    ports:
+      - '127.0.0.1:5432:5432'
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U observatory -d observatory']
+      interval: 5s
+      timeout: 5s
+      retries: 10
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    command: redis-server --appendonly yes --maxmemory-policy noeviction
+    ports:
+      - '127.0.0.1:6379:6379'
+    volumes:
+      - redis_data:/data
+    healthcheck:
+      test: ['CMD', 'redis-cli', 'ping']
+      interval: 5s
+      timeout: 5s
+      retries: 10
+  web:
+    profiles: [app]
+    build:
+      context: .
+      dockerfile: Dockerfile.web
+    depends_on:
+      postgres: { condition: service_healthy }
+      redis: { condition: service_healthy }
+    ports:
+      - '127.0.0.1:${WEB_PORT:-3000}:3000'
+    restart: unless-stopped
+    command:
+      [
+        'sh',
+        '-c',
+        'npm run db:prepare && exec node node_modules/next/dist/bin/next start --hostname 0.0.0.0',
+      ]
+    environment:
+      <<: *app-env
+      SETUP_TOKEN: ${SETUP_TOKEN:-}
+      WORKER_MANAGED_KEYS: 'true'
+    healthcheck:
+      test:
+        [
+          'CMD',
+          'node',
+          '-e',
+          "fetch('http://127.0.0.1:3000/api/health').then(r=>process.exit(r.ok?0:1))",
+        ]
+      interval: 5s
+      timeout: 4s
+      retries: 20
+  worker:
+    profiles: [app]
+    build:
+      context: .
+      dockerfile: Dockerfile.worker
+    restart: unless-stopped
+    depends_on:
+      web: { condition: service_healthy }
+    environment:
+      <<: *app-env
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+      GOOGLE_API_KEY: ${GOOGLE_API_KEY:-}
+      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+      MEASUREMENT_PARALLELISM: ${MEASUREMENT_PARALLELISM:-1}
+volumes:
+  postgres_data:
+  redis_data:

@@ -1,0 +1,83 @@
+# yaml-language-server: $schema=https://render.com/schema/render.yaml.json
+services:
+  - type: web
+    name: bayern-ai-visibility
+    runtime: node
+    region: frankfurt
+    plan: 0.5c-512mb
+    branch: main
+    autoDeployTrigger: checksPass
+    buildCommand: npm ci --include=dev && npm run build
+    preDeployCommand: npm run db:prepare
+    startCommand: node node_modules/next/dist/bin/next start -H 0.0.0.0 -p "$PORT"
+    healthCheckPath: /api/health
+    envVars:
+      - key: NODE_VERSION
+        value: '24.24.0'
+      - key: NODE_ENV
+        value: production
+      - key: DATABASE_URL
+        fromDatabase:
+          name: bayern-ai-db
+          property: connectionString
+      - key: REDIS_URL
+        fromService:
+          type: keyvalue
+          name: bayern-ai-queue
+          property: connectionString
+      - key: SETUP_TOKEN
+        generateValue: true
+      - key: WORKER_MANAGED_KEYS
+        value: 'true'
+      - key: OPENAI_MODEL
+        value: gpt-5.4-mini-2026-03-17
+      - key: ANTHROPIC_MODEL
+        value: claude-haiku-5-5
+      - key: GOOGLE_MODEL
+        value: gemini-3.8-flash
+  - type: worker
+    name: bayern-ai-worker
+    runtime: node
+    region: frankfurt
+    plan: 0.5c-512mb
+    branch: main
+    autoDeployTrigger: checksPass
+    buildCommand: npm ci --include=dev
+    startCommand: node --import tsx src/worker.ts
+    maxShutdownDelaySeconds: 180
+    envVars:
+      - key: NODE_VERSION
+        value: '24.24.0'
+      - key: NODE_ENV
+        value: production
+      - key: DATABASE_URL
+        fromDatabase:
+          name: bayern-ai-db
+          property: connectionString
+      - key: REDIS_URL
+        fromService:
+          type: keyvalue
+          name: bayern-ai-queue
+          property: connectionString
+      - key: MEASUREMENT_PARALLELISM
+        value: '6'
+      - key: OPENAI_API_KEY
+        sync: false
+      - key: ANTHROPIC_API_KEY
+        sync: false
+      - key: GOOGLE_API_KEY
+        sync: false
+  - type: keyvalue
+    name: bayern-ai-queue
+    region: frankfurt
+    plan: 256mb
+    maxmemoryPolicy: noeviction
+    persistenceMode: journal-snapshot
+    ipAllowList: []
+databases:
+  - name: bayern-ai-db
+    region: frankfurt
+    postgresMajorVersion: '17'
+    plan: 0.1c-256mb
+    diskSizeGB: 1
+    ipAllowList: []

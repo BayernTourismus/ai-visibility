@@ -1,0 +1,11 @@
+# Only application inputs. Never send local credentials, exports or runs to the builder.
+**
+!package.json
+!package-lock.json
+!tsconfig.json
+!next.config.ts
+!postcss.config.mjs
+!src/
+!src/**
+!scripts/
+!scripts/prepare-db.ts
